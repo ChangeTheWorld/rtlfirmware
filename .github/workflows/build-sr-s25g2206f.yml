@@ -1,0 +1,68 @@
+name: Build OEM Web Upgrade (SR-S25G2206F-N-V1.2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: "Target MACHINE (check doc/devices/SR-S25G2206F-N-V1.2.md)"
+        required: true
+        default: "SR_S25G2206F_N_V1_2"
+  push:
+    branches:
+      - main
+
+jobs:
+  build-oem-upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Inspect device doc & detect MACHINE
+        id: detect
+        run: |
+          echo "=== Device Doc Content ==="
+          cat doc/devices/SR-S25G2206F-N-V1.2.md || true
+          echo "=========================="
+
+          # 尝试从设备文档中自动提取 make MACHINE=xxx，若未提取到则使用输入值
+          DOC_MACHINE=$(grep -oE 'MACHINE=[A-Za-z0-9_-]+' doc/devices/SR-S25G2206F-N-V1.2.md | head -n1 | cut -d= -f2 || true)
+          TARGET_MACHINE="${DOC_MACHINE:-${{ inputs.machine }}}"
+          echo "Using MACHINE=${TARGET_MACHINE}"
+          echo "machine=${TARGET_MACHINE}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Docker build environment
+        run: |
+          docker build -t rtlfirmware-builder .
+
+      - name: Step 1 - Compile main firmware for SR-S25G2206F-N-V1.2
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            rtlfirmware-builder \
+            make MACHINE="${{ steps.detect.outputs.machine }}"
+
+      - name: Step 2 - Build OEM Web Upgrade image (installer)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace/installer \
+            rtlfirmware-builder \
+            make
+
+      - name: Check build outputs
+        run: |
+          ls -lh output/ || true
+          ls -lh installer/output/ || true
+
+      - name: Upload OEM Web Upgrade & Sysupgrade Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SR-S25G2206F-N-V1.2-firmware
+          path: |
+            installer/output/rtlplayground_oem_upgrade.bin
+            output/rtlplayground.bin
+          if-no-files-found: error
