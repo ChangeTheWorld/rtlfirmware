@@ -37,7 +37,6 @@ jobs:
           if [ -n "$INPUT_VAL" ]; then
             TARGET_VAL="$INPUT_VAL"
           else
-            # 優先從 machine/machines.json 或 doc 中比對包含 SR-S25G2206F 或 S25G2206F 的條目
             FOUND_NAME=""
             if [ -f machine/machines.json ]; then
               FOUND_NAME=$(grep -oE '"[^"]*25G2206F[^"]*"' machine/machines.json | tr -d '"' | head -n1 || true)
@@ -45,7 +44,6 @@ jobs:
             if [ -z "$FOUND_NAME" ] && [ -f doc/devices/SR-S25G2206F-N-V1.2.md ]; then
               FOUND_NAME=$(grep -oE '(MACHINE|PCB)=[A-Za-z0-9_.-]+' doc/devices/SR-S25G2206F-N-V1.2.md | head -n1 | cut -d= -f2 || true)
             fi
-            # 若仍未抓到，退回常見板號寫法
             TARGET_VAL="${FOUND_NAME:-SR-S25G2206F-N-V1.2}"
           fi
 
@@ -58,7 +56,6 @@ jobs:
 
       - name: Step 1 - Compile main firmware
         run: |
-          # 先嘗試以 MACHINE 編譯；若 Makefile 要求 PCB 且不認得該 MACHINE，則自動改試 PCB=
           if ! docker run --rm \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
@@ -80,12 +77,13 @@ jobs:
             rtlfirmware-builder \
             make
 
-      - name: List generated binary files
+      - name: Fix permissions on generated binaries
         run: |
+          sudo chmod -R a+rX installer/output output 2>/dev/null || chmod -R a+rX installer/output output 2>/dev/null || true
           echo "=== output/ ==="
-          ls -lh output/ 2>/dev/null || true
+          ls -la output/ 2>/dev/null || true
           echo "=== installer/output/ ==="
-          ls -lh installer/output/ 2>/dev/null || true
+          ls -la installer/output/ 2>/dev/null || true
           echo "=== All *.bin files ==="
           find . -maxdepth 4 -name "*.bin" -exec ls -lh {} + 2>/dev/null || true
 
