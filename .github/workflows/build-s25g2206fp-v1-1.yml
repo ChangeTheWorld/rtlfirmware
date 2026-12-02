@@ -1,0 +1,81 @@
+name: Build OEM Web Upgrade (S25G2206FP_V1_1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: "Target MACHINE or PCB name"
+        required: false
+        default: "S25G2206FP_V1_1"
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-oem-web-upgrade:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Verify PCB file & resolve target name
+        id: resolve
+        run: |
+          echo "=== Check machine/pcb/S25G2206FP_V1_1.c ==="
+          ls -la machine/pcb/S25G2206FP_V1_1.c
+          echo "=== machine/machines.json ==="
+          cat machine/machines.json 2>/dev/null || true
+
+          INPUT_VAL="${{ inputs.machine }}"
+          TARGET_VAL="${INPUT_VAL:-S25G2206FP_V1_1}"
+          echo "Using target: ${TARGET_VAL}"
+          echo "target=${TARGET_VAL}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Docker build environment
+        run: |
+          docker build -t rtlfirmware-builder .
+
+      - name: Step 1 - Compile main firmware for S25G2206FP_V1_1
+        run: |
+          if ! docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            rtlfirmware-builder \
+            make MACHINE="${{ steps.resolve.outputs.target }}"; then
+            echo "MACHINE=${{ steps.resolve.outputs.target }} failed, trying PCB=${{ steps.resolve.outputs.target }}..."
+            docker run --rm \
+              -v "${{ github.workspace }}:/workspace" \
+              -w /workspace \
+              rtlfirmware-builder \
+              make PCB="${{ steps.resolve.outputs.target }}"
+          fi
+
+      - name: Step 2 - Build OEM web upgrade image in installer
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace/installer \
+            rtlfirmware-builder \
+            make
+
+      - name: Fix permissions on generated binaries
+        run: |
+          sudo chmod -R a+rX installer/output output 2>/dev/null || chmod -R a+rX installer/output output 2>/dev/null || true
+          echo "=== output/ ==="
+          ls -la output/ 2>/dev/null || true
+          echo "=== installer/output/ ==="
+          ls -la installer/output/ 2>/dev/null || true
+          echo "=== All *.bin files ==="
+          find . -maxdepth 4 -name "*.bin" -exec ls -lh {} + 2>/dev/null || true
+
+      - name: Upload OEM web upgrade artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: S25G2206FP_V1_1-oem-web-upgrade
+          path: |
+            installer/output/*.bin
+            output/*.bin
+          if-no-files-found: error
